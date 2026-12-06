@@ -188,7 +188,7 @@ const draws={
   $('#ls').innerHTML=Object.entries(c).sort((a,b)=>b[1][0]-a[1][0]).map(([k,v])=>{const [y,n]=k.split('|');return `<div class="row" style="cursor:default"><div><b>${esc(n)}</b><small>${v[2]} عمليات · ${y=='income'?'دخل':'مصروف'}</small></div><div style="text-align:end"><b class="${y=='income'?'i':'e'} n">${fmt(v[0])} ل.س</b><small class="n">$${fmt(v[1],2)}</small></div></div>`}).join('')||'<p class="mu">ما في نتائج.</p>'}
 };
 function go(p){page=p;$('#dr').hidden=true;document.querySelectorAll('.side [data-p]').forEach(b=>b.classList.toggle('on',b.dataset.p==p));pages[p]();draw()}
-function draw(){if(rateModal&&rates[today()]){rateModal.remove();rateModal=null;toast('الطرف الآخر دخّل سعر اليوم')}
+function draw(){if(rateModal&&!rateModal.dataset.f&&rates[today()]){rateModal.remove();rateModal=null;toast('الطرف الآخر دخّل سعر اليوم')}
  if(!$('#pg'))return;draws[page]();['a','e'].forEach(syncRate)}
 
 
@@ -209,15 +209,14 @@ function showNews(since,title,mark,after){
   <p class="mu">الحذف النهائي ما بيظهر هون لأنو العملية بتنمسح من الأساس.</p><button id="nc">تمام</button></div>`;
  document.body.appendChild(o);$('#nc').onclick=close;$('#nx').onclick=close}
 function maybeNews(){if(newsShown||!(fresh.m&&fresh.x))return;newsShown=true;
- const seen=+ls.get('seen_'+user.uid);
- if(!seen)ls.set('seen_'+user.uid,String(Date.now()));
- else if(news(seen).length)return showNews(seen,'شو صار من آخر مرة فتحت فيها',true,askRate);
+ const seen=+ls.get('seen_'+user.uid)||Date.now()-864e5;
+ if(news(seen).length)return showNews(seen,'شو صار من آخر مرة فتحت فيها',true,askRate);
  askRate()}
 // أول واحد بيفتح كل يوم بيتسأل عن سعر الدولار، والتاني بياخده تلقائياً
-function askRate(){const d=today();if(rates[d]||rateModal)return;
- const o=rateModal=document.createElement('div');o.className='ov';o.style.zIndex=14;
+function askRate(force){const d=today();if((!force&&rates[d])||rateModal)return;
+ const o=rateModal=document.createElement('div');o.className='ov';o.style.zIndex=14;o.dataset.f=force?'1':'';
  o.innerHTML=`<div class="mdl"><h2>بشقد النعنع اليوم؟</h2><p class="mu">سعر الدولار بالليرة السورية لهاليوم. بيظهر عند الاثنين وبيتحسب فيه كل عمليات اليوم.</p>
-  <input id="rq" type="number" inputmode="decimal" class="n" placeholder="ليرة لكل دولار"><div class="msg" id="rm2"></div>
+  <input id="rq" type="number" inputmode="decimal" class="n" placeholder="ليرة لكل دولار" value="${rates[d]||''}"><div class="msg" id="rm2"></div>
   <button id="rs">حفظ</button><button class="gh" id="rl">لاحقاً</button></div>`;
  document.body.appendChild(o);
  const end=()=>{o.remove();rateModal=null};
@@ -260,12 +259,14 @@ function start(){
  $('#app').innerHTML=`<h1><button class="sm" id="mb" aria-label="القائمة">☰</button><span>دفتر البيت</span></h1><div id="pg"></div>
  <div class="ov" id="dr" hidden><div class="side"><div style="padding:8px"><b>${esc(who)}</b><div class="mu">${esc(user.email)}</div></div>
  <button data-p="home">المصاريف والدخل</button><button data-p="sav">مدخرات</button><button data-p="debt">الديون</button><button data-p="rep">التقرير</button>
- <button id="nw">نشاط الطرف الآخر (آخر 7 أيام)</button><button id="bk">نسخة احتياطية مشفّرة</button><button id="lo">تسجيل خروج</button></div><div style="flex:1" id="cl"></div></div>`;
+ <button id="rt2">سعر الدولار اليوم</button><button id="nw">نشاط الطرف الآخر (آخر 7 أيام)</button><button id="bk">نسخة احتياطية مشفّرة</button><button id="lo">تسجيل خروج</button><div class="mu" style="padding:8px">الإصدار 3 · 6 كانون الأول</div></div><div style="flex:1" id="cl"></div></div>`;
  $('#mb').onclick=()=>$('#dr').hidden=false;$('#cl').onclick=()=>$('#dr').hidden=true;
  document.querySelectorAll('.side [data-p]').forEach(b=>b.onclick=()=>go(b.dataset.p));
+ $('#rt2').onclick=()=>{$('#dr').hidden=true;askRate(true)};
  $('#nw').onclick=()=>{$('#dr').hidden=true;showNews(Date.now()-7*864e5,'نشاط الطرف الآخر (آخر 7 أيام)',false)};
  $('#bk').onclick=exportAll;$('#lo').onclick=()=>{ls.del('pw');signOut(auth)};
  sub();go('home');
+ setTimeout(()=>{fresh.m=fresh.m||1;fresh.x=fresh.x||1;maybeNews()},6000);
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
