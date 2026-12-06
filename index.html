@@ -53,6 +53,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const addM=(m,n)=>{const [y,o]=m.split('-').map(Number),d=new Date(y,o-1+n,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
 const toast=m=>{const e=$('#ts');e.textContent=m;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',4000)};
+let fresh={},newsShown=false,pop=false,rateModal=null;
 let user,who,key,items=[],rates={},evM=[],evX=[],bM=0,bX=0,page='home',month=today().slice(0,7),from=addM(month,-2),unsubs=[];
 
 // ===== التشفير: AES-256-GCM =====
@@ -100,12 +101,12 @@ function afterKey(){
 // ===== البيانات: سجل أحداث لا يُعدَّل ولا يُحذف =====
 // p = الجزء: شهر الإنشاء للعمليات (نقرأ آخر 3 أشهر فقط)، x للمدخرات والديون، r للأسعار (صغيرة، نقرأها كلها)
 function sub(){unsubs.forEach(f=>f());unsubs=[];
- const mk=(q,set)=>onSnapshot(q,async s=>{const o=[];let b=0;
+ const mk=(q,set,id)=>onSnapshot(q,async s=>{const o=[];let b=0;
   for(const d of s.docs)try{o.push({...await dec(d.data().c),did:d.id,p:d.data().p})}catch(e){b++}
-  set(o,b);fold();draw()},e=>toast('خطأ: '+e.message));
+  set(o,b);fold();draw();if(!s.metadata.fromCache){fresh[id]=1;maybeNews()}},e=>toast('خطأ: '+e.message));
  const ev=collection(db,'ev');
- unsubs.push(mk(query(ev,where('p','>=',from),where('p','<','a')),(o,b)=>{evM=o;bM=b}));
- unsubs.push(mk(query(ev,where('p','in',['x','r'])),(o,b)=>{evX=o;bX=b}));
+ unsubs.push(mk(query(ev,where('p','>=',from),where('p','<','a')),(o,b)=>{evM=o;bM=b},'m'));
+ unsubs.push(mk(query(ev,where('p','in',['x','r'])),(o,b)=>{evX=o;bX=b},'x'));
 }
 function fold(){const g={};[...evM,...evX].forEach(e=>(g[e.k+':'+e.rid]=g[e.k+':'+e.rid]||[]).push(e));
  items=[];rates={};
@@ -187,7 +188,45 @@ const draws={
   $('#ls').innerHTML=Object.entries(c).sort((a,b)=>b[1][0]-a[1][0]).map(([k,v])=>{const [y,n]=k.split('|');return `<div class="row" style="cursor:default"><div><b>${esc(n)}</b><small>${v[2]} عمليات · ${y=='income'?'دخل':'مصروف'}</small></div><div style="text-align:end"><b class="${y=='income'?'i':'e'} n">${fmt(v[0])} ل.س</b><small class="n">$${fmt(v[1],2)}</small></div></div>`}).join('')||'<p class="mu">ما في نتائج.</p>'}
 };
 function go(p){page=p;$('#dr').hidden=true;document.querySelectorAll('.side [data-p]').forEach(b=>b.classList.toggle('on',b.dataset.p==p));pages[p]();draw()}
-function draw(){if(!$('#pg'))return;draws[page]();['a','e'].forEach(syncRate)}
+function draw(){if(rateModal&&rates[today()]){rateModal.remove();rateModal=null;toast('الطرف الآخر دخّل سعر اليوم')}
+ if(!$('#pg'))return;draws[page]();['a','e'].forEach(syncRate)}
+
+
+// ===== نشاط الطرف الآخر: قائمة مؤقتة بكل اللي صار من آخر مرة =====
+function news(since){const g={},out=[];
+ [...evM,...evX].forEach(e=>(g[e.k+':'+e.rid]=g[e.k+':'+e.rid]||[]).push(e));
+ for(const key in g){const h=g[key].sort((a,b)=>a.ts-b.ts||a.did.localeCompare(b.did));
+  h.forEach((e,i)=>{if(e.who==who||e.ts<=since)return;
+   const act=i==0?'جديدة':!!h[i-1].void!=!!e.void?(e.void?'إلغاء':'استرجاع'):'تعديل';
+   out.push({...e,act})})}
+ return out.sort((a,b)=>b.ts-a.ts)}
+function showNews(since,title,mark,after){
+ const l=news(since),o=document.createElement('div');o.className='ov';o.style.zIndex=12;pop=true;
+ const close=()=>{o.remove();pop=false;if(mark)ls.set('seen_'+user.uid,String(Date.now()));if(after)after()};
+ const kl={tx:'عملية',sav:'مدخرات',debt:'دين',rate:'سعر صرف'};
+ const line=e=>e.k=='rate'?`${e.rid}: ${fmt(e.v.rate)} ل.س لكل $`:(e.k=='tx'?SEL.type[e.v.type]+' · ':'')+sumV(e.k,e.v);
+ o.innerHTML=`<div class="mdl"><div class="r" style="align-items:center"><h2 style="margin:0">${title}</h2><button class="sm" id="nx" style="flex:none">✕</button></div>${l.length?l.map(e=>`<div class="row" style="cursor:default"><div><b>${e.act} · ${kl[e.k]}</b><small>${esc(e.who)} · ${new Date(e.ts).toLocaleString('ar-SY')}</small></div><div style="text-align:end">${esc(line(e))}</div></div>`).join(''):'<p class="mu">ما في نشاط جديد.</p>'}
+  <p class="mu">الحذف النهائي ما بيظهر هون لأنو العملية بتنمسح من الأساس.</p><button id="nc">تمام</button></div>`;
+ document.body.appendChild(o);$('#nc').onclick=close;$('#nx').onclick=close}
+function maybeNews(){if(newsShown||!(fresh.m&&fresh.x))return;newsShown=true;
+ const seen=+ls.get('seen_'+user.uid);
+ if(!seen)ls.set('seen_'+user.uid,String(Date.now()));
+ else if(news(seen).length)return showNews(seen,'شو صار من آخر مرة فتحت فيها',true,askRate);
+ askRate()}
+// أول واحد بيفتح كل يوم بيتسأل عن سعر الدولار، والتاني بياخده تلقائياً
+function askRate(){const d=today();if(rates[d]||rateModal)return;
+ const o=rateModal=document.createElement('div');o.className='ov';o.style.zIndex=14;
+ o.innerHTML=`<div class="mdl"><h2>بشقد النعنع اليوم؟</h2><p class="mu">سعر الدولار بالليرة السورية لهاليوم. بيظهر عند الاثنين وبيتحسب فيه كل عمليات اليوم.</p>
+  <input id="rq" type="number" inputmode="decimal" class="n" placeholder="ليرة لكل دولار"><div class="msg" id="rm2"></div>
+  <button id="rs">حفظ</button><button class="gh" id="rl">لاحقاً</button></div>`;
+ document.body.appendChild(o);
+ const end=()=>{o.remove();rateModal=null};
+ $('#rl').onclick=end;
+ $('#rs').onclick=()=>{const r=+$('#rq').value;if(!(r>0)){$('#rm2').textContent='دخّل رقم أكبر من صفر';return}
+  put('rate',d,{rate:r},'r');end()}}
+const stamp=()=>{if(user&&newsShown&&!pop)ls.set('seen_'+user.uid,String(Date.now()))};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stamp()});
+addEventListener('pagehide',stamp);
 
 // ===== تعديل عملية + السجل =====
 function openEdit(it){
@@ -221,9 +260,10 @@ function start(){
  $('#app').innerHTML=`<h1><button class="sm" id="mb" aria-label="القائمة">☰</button><span>دفتر البيت</span></h1><div id="pg"></div>
  <div class="ov" id="dr" hidden><div class="side"><div style="padding:8px"><b>${esc(who)}</b><div class="mu">${esc(user.email)}</div></div>
  <button data-p="home">المصاريف والدخل</button><button data-p="sav">مدخرات</button><button data-p="debt">الديون</button><button data-p="rep">التقرير</button>
- <button id="bk">نسخة احتياطية مشفّرة</button><button id="lo">تسجيل خروج</button></div><div style="flex:1" id="cl"></div></div>`;
+ <button id="nw">نشاط الطرف الآخر (آخر 7 أيام)</button><button id="bk">نسخة احتياطية مشفّرة</button><button id="lo">تسجيل خروج</button></div><div style="flex:1" id="cl"></div></div>`;
  $('#mb').onclick=()=>$('#dr').hidden=false;$('#cl').onclick=()=>$('#dr').hidden=true;
  document.querySelectorAll('.side [data-p]').forEach(b=>b.onclick=()=>go(b.dataset.p));
+ $('#nw').onclick=()=>{$('#dr').hidden=true;showNews(Date.now()-7*864e5,'نشاط الطرف الآخر (آخر 7 أيام)',false)};
  $('#bk').onclick=exportAll;$('#lo').onclick=()=>{ls.del('pw');signOut(auth)};
  sub();go('home');
 }
